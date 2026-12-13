@@ -575,6 +575,31 @@ class LiquidCallViewModel(
         viewModelScope.launch { repository.setCallWallpaper(wallpaper) }
     }
 
+    fun setFullScreenIncomingCall(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setFullScreenIncomingCall(enabled)
+            showBanner(
+                if (enabled) "Full-Screen Incoming Call enabled"
+                else "Incoming Call switched to Banner mode"
+            )
+        }
+    }
+
+    fun handleFullScreenIncomingIntent(phoneNumber: String) {
+        val clean = phoneNumber.trim()
+        if (clean.isEmpty()) return
+        val matchedContact = findContactByPhone(clean)
+        val identity = CallerIdEngine.identify(clean, contacts.value, blockedNumbers.value)
+        _incomingCall.value = IncomingCallSession(
+            phoneNumber = LiquidCallRepository.formatPhoneNumber(clean),
+            contact = matchedContact,
+            subtitle = matchedContact?.phoneLabel ?: identity.category,
+            isSuspectedSpam = identity.isHighRisk,
+            isFaceTime = false,
+            identity = identity
+        )
+    }
+
     fun findContactByPhone(phoneNumber: String): ContactEntity? {
         val norm = LiquidCallRepository.normalizePhone(phoneNumber)
         if (norm.isEmpty()) return null

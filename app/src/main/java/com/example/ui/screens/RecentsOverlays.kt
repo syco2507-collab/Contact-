@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -41,11 +45,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +68,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -70,6 +79,7 @@ import com.example.R
 import com.example.data.model.CallLogEntity
 import com.example.data.model.CallWallpaper
 import com.example.data.model.ContactEntity
+import com.example.telecom.FullScreenCallNotifier
 import com.example.ui.components.CallWallpaperCarousel
 import com.example.ui.components.ContactAvatar
 import com.example.ui.components.LiquidIcons
@@ -436,8 +446,10 @@ private fun LiquidMenuActionRow(
 @Composable
 fun RecentsSettingsSheet(
     callWallpaper: CallWallpaper,
+    fullScreenIncomingCall: Boolean,
     hasRecentCalls: Boolean,
     onSelectCallWallpaper: (CallWallpaper) -> Unit,
+    onToggleFullScreenIncomingCall: (Boolean) -> Unit,
     onOpenSpamShield: () -> Unit,
     onSimulateIncomingCall: () -> Unit,
     onOpenThemes: () -> Unit,
@@ -445,7 +457,21 @@ fun RecentsSettingsSheet(
     onDismiss: () -> Unit
 ) {
     val liquid = LocalLiquidColors.current
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var hasNotifPerm by remember { mutableStateOf(FullScreenCallNotifier.hasNotificationPermission(context)) }
+    val canFullScreenIntent = remember(fullScreenIncomingCall, hasNotifPerm) {
+        FullScreenCallNotifier.canUseFullScreenIntent(context)
+    }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifPerm = granted
+        if (granted) {
+            onToggleFullScreenIncomingCall(true)
+        }
+    }
 
     val cardBg = if (liquid.isDark) Color(0xFF102236) else Color(0xFFF6F9FC)
     val cardBorder = if (liquid.isDark) Color.White.copy(alpha = 0.16f) else Color(0xFFE2E8F0)
@@ -523,6 +549,109 @@ fun RecentsSettingsSheet(
                     .background(cardBg)
                     .border(1.dp, cardBorder, RoundedCornerShape(24.dp))
             ) {
+                // Full-Screen Incoming Call Toggle Row
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(liquid.accent.copy(alpha = 0.15f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = LiquidIcons.IncomingRing,
+                                contentDescription = "Full-Screen Incoming Call",
+                                tint = liquid.accent,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Full-Screen Incoming Call",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = liquid.textPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = if (fullScreenIncomingCall) {
+                                    "Edge-to-edge full-screen caller poster & lock-screen alert"
+                                } else {
+                                    "Compact floating top banner mode"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = liquid.textSecondary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = fullScreenIncomingCall,
+                            onCheckedChange = { enabled ->
+                                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPerm) {
+                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                onToggleFullScreenIncomingCall(enabled)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = liquid.accent
+                            ),
+                            modifier = Modifier.testTag("settings_fullscreen_incoming_switch")
+                        )
+                    }
+                    if (fullScreenIncomingCall && (!hasNotifPerm || !canFullScreenIntent)) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(liquid.accent.copy(alpha = 0.12f))
+                                .clickable {
+                                    if (!hasNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        FullScreenCallNotifier.openFullScreenIntentSettings(context)
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("settings_enable_system_fullscreen_btn"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (!hasNotifPerm) {
+                                    "Allow notification for lock-screen full-screen calls"
+                                } else {
+                                    "Allow Android Full-Screen Call Intent"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = liquid.accent,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "Enable",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = liquid.accent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = liquid.divider,
+                    thickness = 0.8.dp
+                )
                 SettingsActionRow(
                     icon = LiquidIcons.SpamShield,
                     iconTint = liquid.missedRed,
@@ -539,8 +668,8 @@ fun RecentsSettingsSheet(
                 SettingsActionRow(
                     icon = LiquidIcons.IncomingRing,
                     iconTint = liquid.callGreen,
-                    title = "Preview Incoming Call",
-                    subtitle = "Test iPhone 18 Pro Max Caller ID screen",
+                    title = "Preview Full-Screen Call",
+                    subtitle = "Test edge-to-edge Full-Screen Incoming Call UI",
                     onClick = onSimulateIncomingCall,
                     testTagName = "settings_incoming_preview_row"
                 )

@@ -226,6 +226,7 @@ class LiquidCallRepository(
     suspend fun setKeypadTones(enabled: Boolean) = themePreferences.setKeypadTones(enabled)
     suspend fun setAutoBlockSpam(enabled: Boolean) = themePreferences.setAutoBlockSpam(enabled)
     suspend fun setCallWallpaper(wallpaper: CallWallpaper) = themePreferences.setCallWallpaper(wallpaper)
+    suspend fun setFullScreenIncomingCall(enabled: Boolean) = themePreferences.setFullScreenIncomingCall(enabled)
 
     companion object {
         fun normalizePhone(input: String): String {

@@ -64,15 +64,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.CallerIdentity
 import com.example.data.CallerTrustLevel
@@ -110,6 +113,8 @@ data class IncomingCallSession(
 fun IncomingCallOverlay(
     session: IncomingCallSession,
     callWallpaper: CallWallpaper,
+    isFullScreen: Boolean = true,
+    onExpandToFullScreen: () -> Unit = {},
     onAcceptAudio: () -> Unit,
     onAcceptFaceTime: () -> Unit,
     onDecline: () -> Unit,
@@ -177,10 +182,41 @@ fun IncomingCallOverlay(
         ?: session.phoneNumber
     val initials = session.contact?.initials ?: callerName.firstOrNull()?.uppercase() ?: "!"
     val colorIndex = session.contact?.avatarColorIndex ?: if (isHighRisk) 2 else 0
+    val hasFullScreenPhoto = !session.contact?.photoUri.isNullOrBlank() && !isHighRisk
 
-    val isLightWallpaper = callWallpaper == CallWallpaper.PURE_WHITE && !isHighRisk
+    // Compact floating top banner mode when user toggles Full-Screen OFF in Settings
+    if (!isFullScreen) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            IncomingCallFloatingBanner(
+                callerName = callerName,
+                subtitle = identity?.let { "${it.category} • ${it.region}" } ?: session.subtitle,
+                initials = initials,
+                colorIndex = colorIndex,
+                photoUri = session.contact?.photoUri,
+                isHighRisk = isHighRisk,
+                shimmerFraction = shimmerX,
+                idlePulse = ringPulse,
+                isVideoCall = session.isFaceTime,
+                onExpandFullScreen = onExpandToFullScreen,
+                onDecline = onDecline,
+                onAnswered = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (session.isFaceTime) onAcceptFaceTime() else onAcceptAudio()
+                }
+            )
+        }
+        return
+    }
+
+    val isLightWallpaper = callWallpaper == CallWallpaper.PURE_WHITE && !isHighRisk && !hasFullScreenPhoto
     val primaryTextColor = if (isLightWallpaper) Color(0xFF0A1628) else Color.White
-    val secondaryTextColor = if (isLightWallpaper) Color(0xFF475569) else Color.White.copy(alpha = 0.78f)
+    val secondaryTextColor = if (isLightWallpaper) Color(0xFF475569) else Color.White.copy(alpha = 0.84f)
 
     // Root Box consumes all unconsumed pointer events in PointerEventPass.Main so background cannot be touched
     Box(
@@ -193,10 +229,11 @@ fun IncomingCallOverlay(
                         event.changes.forEach { it.consume() }
                     }
                 }
-            },
+            }
+            .testTag("incoming_fullscreen_root"),
         contentAlignment = Alignment.Center
     ) {
-        // Edge-to-Edge Wallpaper Backdrop
+        // Edge-to-Edge Full-Screen Backdrop (Spam Aurora / Full-Screen Contact Photo Poster / Calling Wallpaper)
         if (isHighRisk) {
             Box(
                 modifier = Modifier
@@ -231,17 +268,38 @@ fun IncomingCallOverlay(
                     center = c2
                 )
             }
+        } else if (hasFullScreenPhoto) {
+            // Cinematic Full-Screen Contact Poster edge-to-edge photo
+            AsyncImage(
+                model = session.contact?.photoUri,
+                contentDescription = "$callerName full-screen poster",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Black.copy(alpha = 0.62f),
+                                0.34f to Color.Black.copy(alpha = 0.20f),
+                                0.64f to Color.Black.copy(alpha = 0.28f),
+                                1.0f to Color.Black.copy(alpha = 0.78f)
+                            )
+                        )
+                    )
+            )
         } else {
             CallWallpaperBackdrop(wallpaper = callWallpaper)
         }
 
         Column(
             modifier = Modifier
-                .widthIn(max = 440.dp)
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 14.dp),
+                .padding(horizontal = 24.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -320,39 +378,40 @@ fun IncomingCallOverlay(
                     letterSpacing = 1.6.sp,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(5.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = callerName,
                     fontFamily = PlusJakartaSans,
-                    fontSize = 36.sp,
-                    lineHeight = 40.sp,
+                    fontSize = 40.sp,
+                    lineHeight = 44.sp,
                     fontWeight = FontWeight.Bold,
                     color = primaryTextColor,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.testTag("incoming_caller_name")
                 )
                 if (callerName != session.phoneNumber) {
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = session.phoneNumber,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyLarge,
                         color = secondaryTextColor
                     )
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Luminous Floating Contact Poster Avatar Orb
-                Box(
-                    modifier = Modifier.size(112.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    ContactAvatar(
-                        initials = initials,
-                        colorIndex = colorIndex,
-                        photoUri = session.contact?.photoUri,
-                        size = 104.dp
-                    )
+                // Only show floating avatar orb when photo isn't already displayed full-screen edge-to-edge
+                if (!hasFullScreenPhoto) {
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Box(
+                        modifier = Modifier.size(124.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ContactAvatar(
+                            initials = initials,
+                            colorIndex = colorIndex,
+                            photoUri = session.contact?.photoUri,
+                            size = 116.dp
+                        )
+                    }
                 }
 
                 // Live Caller ID Identify Card
@@ -869,5 +928,98 @@ private fun LiquidSlideToAnswerBar(
                 modifier = Modifier.size(28.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun IncomingCallFloatingBanner(
+    callerName: String,
+    subtitle: String,
+    initials: String,
+    colorIndex: Int,
+    photoUri: String?,
+    isHighRisk: Boolean,
+    shimmerFraction: Float,
+    idlePulse: Float,
+    isVideoCall: Boolean,
+    onExpandFullScreen: () -> Unit,
+    onDecline: () -> Unit,
+    onAnswered: () -> Unit
+) {
+    val bannerBg = if (isHighRisk) {
+        Color(0xFF3B0D16).copy(alpha = 0.96f)
+    } else {
+        Color(0xFF0A192D).copy(alpha = 0.94f)
+    }
+
+    Column(
+        modifier = Modifier
+            .widthIn(max = 440.dp)
+            .fillMaxWidth()
+            .shadow(22.dp, RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(28.dp))
+            .background(bannerBg)
+            .border(
+                width = 1.2.dp,
+                color = if (isHighRisk) Color(0xFFFF453A).copy(alpha = 0.65f) else Color.White.copy(alpha = 0.28f),
+                shape = RoundedCornerShape(28.dp)
+            )
+            .clickable(onClick = onExpandFullScreen)
+            .padding(14.dp)
+            .testTag("incoming_banner_card")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ContactAvatar(
+                initials = initials,
+                colorIndex = colorIndex,
+                photoUri = photoUri,
+                size = 46.dp
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = callerName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "$subtitle • Tap for Full Screen",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFFF3B30))
+                    .clickable(onClick = onDecline)
+                    .testTag("incoming_banner_decline"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = LiquidIcons.PhoneEnd,
+                    contentDescription = "Decline call",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        LiquidSlideToAnswerBar(
+            shimmerFraction = shimmerFraction,
+            idlePulse = idlePulse,
+            isVideoCall = isVideoCall,
+            isLightSurface = false,
+            onAnswered = onAnswered
+        )
     }
 }

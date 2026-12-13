@@ -37,8 +37,8 @@ class PhoneCallScreeningService : CallScreeningService() {
                 try {
                     val prefs = ThemePreferences(applicationContext)
                     val settings = prefs.themeSettings.first()
-                    // Fast-path: skip SQLite queries completely when auto-block is disabled
-                    if (!settings.autoBlockSpam) {
+                    // Fast-path: skip SQLite queries completely when both auto-block & full-screen alert are off
+                    if (!settings.autoBlockSpam && !settings.fullScreenIncomingCall) {
                         return@withTimeoutOrNull CallResponse.Builder()
                             .setDisallowCall(false)
                             .setRejectCall(false)
@@ -56,8 +56,9 @@ class PhoneCallScreeningService : CallScreeningService() {
                         blockedNumbers = blocked
                     )
 
-                    val shouldAutoBlock = identity.trustLevel == CallerTrustLevel.BLOCKED_SPAM ||
-                        (identity.trustLevel == CallerTrustLevel.SUSPECTED_SPAM && identity.spamRiskScore >= 85)
+                    val shouldAutoBlock = settings.autoBlockSpam &&
+                        (identity.trustLevel == CallerTrustLevel.BLOCKED_SPAM ||
+                            (identity.trustLevel == CallerTrustLevel.SUSPECTED_SPAM && identity.spamRiskScore >= 85))
 
                     if (shouldAutoBlock) {
                         repo.blockNumber(
@@ -79,6 +80,14 @@ class PhoneCallScreeningService : CallScreeningService() {
                             .setSkipNotification(true)
                             .build()
                     } else {
+                        if (settings.fullScreenIncomingCall) {
+                            FullScreenCallNotifier.showFullScreenIncomingCall(
+                                context = applicationContext,
+                                phoneNumber = incomingNumber,
+                                callerName = identity.displayName,
+                                subtitle = "${identity.category} • ${identity.region}"
+                            )
+                        }
                         CallResponse.Builder()
                             .setDisallowCall(false)
                             .setRejectCall(false)

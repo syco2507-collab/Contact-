@@ -136,5 +136,6 @@ data class UserThemeSettings(
     val frostDepth: Float = 0.76f,
     val keypadTonesEnabled: Boolean = true,
     val autoBlockSpam: Boolean = true,
-    val callWallpaper: CallWallpaper = CallWallpaper.PURE_WHITE
+    val callWallpaper: CallWallpaper = CallWallpaper.PURE_WHITE,
+    val fullScreenIncomingCall: Boolean = true
 )

@@ -4,11 +4,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -57,6 +62,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.AppDatabase
 import com.example.data.preferences.ThemePreferences
 import com.example.data.repository.LiquidCallRepository
+import com.example.telecom.FullScreenCallNotifier
 import com.example.ui.LiquidCallViewModel
 import com.example.ui.components.DockTab
 import com.example.ui.components.LiquidAmbientBackdrop
@@ -79,12 +85,18 @@ import com.example.ui.theme.LocalLiquidColors
 
 class MainActivity : ComponentActivity() {
     private var pendingLaunchTab by mutableStateOf<DockTab?>(null)
+    private var pendingIncomingNumber by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        pendingLaunchTab = resolveLaunchTab(intent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
+
+        handleLaunchIntent(intent)
 
         val database = AppDatabase.getInstance(applicationContext)
         val themePrefs = ThemePreferences(applicationContext)
@@ -101,14 +113,32 @@ class MainActivity : ComponentActivity() {
                     pendingLaunchTab = null
                 }
             }
-            LiquidCallApp(viewModel = viewModel)
+            LaunchedEffect(pendingIncomingNumber) {
+                pendingIncomingNumber?.let { phone ->
+                    viewModel.handleFullScreenIncomingIntent(phone)
+                    pendingIncomingNumber = null
+                }
+            }
+            LiquidCallApp(
+                viewModel = viewModel,
+                onImmersiveFullScreenChanged = ::setImmersiveFullScreenMode
+            )
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        pendingLaunchTab = resolveLaunchTab(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(launchIntent: Intent?) {
+        val incomingNum = launchIntent?.getStringExtra(FullScreenCallNotifier.EXTRA_INCOMING_NUMBER)
+        if (!incomingNum.isNullOrBlank()) {
+            pendingIncomingNumber = incomingNum
+            return
+        }
+        pendingLaunchTab = resolveLaunchTab(launchIntent)
     }
 
     private fun resolveLaunchTab(launchIntent: Intent?): DockTab {
@@ -119,10 +149,27 @@ class MainActivity : ComponentActivity() {
             DockTab.RECENTS
         }
     }
+
+    private fun setImmersiveFullScreenMode(enabled: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            controller.show(WindowInsetsCompat.Type.systemBars())
+            FullScreenCallNotifier.cancelIncomingCallNotification(this)
+        }
+    }
 }
 
 @Composable
-private fun LiquidCallApp(viewModel: LiquidCallViewModel) {
+private fun LiquidCallApp(
+    viewModel: LiquidCallViewModel,
+    onImmersiveFullScreenChanged: (Boolean) -> Unit
+) {
     val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val contacts by viewModel.contacts.collectAsStateWithLifecycle()
@@ -186,8 +233,19 @@ private fun LiquidCallApp(viewModel: LiquidCallViewModel) {
     }
 
     val isAppActive = isForeground && !isPowerSaveMode
-    val isFullScreenCallVisible = activeCall != null || incomingCall != null
+    val isFullScreenIncomingActive = incomingCall != null && themeSettings.fullScreenIncomingCall
+    val isFullScreenCallVisible = activeCall != null || isFullScreenIncomingActive
     val dockReservedHeight = 104.dp
+
+    // Automatically toggle true Android immersive full-screen mode & keep screen awake for incoming calls
+    DisposableEffect(isFullScreenIncomingActive) {
+        onImmersiveFullScreenChanged(isFullScreenIncomingActive)
+        onDispose {
+            if (isFullScreenIncomingActive) {
+                onImmersiveFullScreenChanged(false)
+            }
+        }
+    }
 
     LiquidCallTheme(settings = themeSettings) {
         CompositionLocalProvider(LocalIsAppActive provides isAppActive) {
@@ -274,7 +332,9 @@ private fun LiquidCallApp(viewModel: LiquidCallViewModel) {
                             contacts = contacts,
                             blockedNumbers = blockedNumbers,
                             callWallpaper = themeSettings.callWallpaper,
+                            fullScreenIncomingCall = themeSettings.fullScreenIncomingCall,
                             onSelectCallWallpaper = viewModel::selectCallWallpaper,
+                            onToggleFullScreenIncomingCall = viewModel::setFullScreenIncomingCall,
                             onCall = { phone, contact, isVideo ->
                                 viewModel.startCall(phone, contact, isVideo)
                             },
@@ -421,7 +481,7 @@ private fun LiquidCallApp(viewModel: LiquidCallViewModel) {
                 }
             }
 
-            // Full-Screen Water Liquid Glass Incoming Call Overlay
+            // Full-Screen Water Liquid Glass Incoming Call Overlay (or Compact Banner when toggled off)
             AnimatedVisibility(
                 visible = incomingCall != null,
                 enter = slideInVertically(
@@ -440,6 +500,8 @@ private fun LiquidCallApp(viewModel: LiquidCallViewModel) {
                     IncomingCallOverlay(
                         session = incoming,
                         callWallpaper = themeSettings.callWallpaper,
+                        isFullScreen = themeSettings.fullScreenIncomingCall,
+                        onExpandToFullScreen = { viewModel.setFullScreenIncomingCall(true) },
                         onAcceptAudio = { viewModel.acceptIncomingCall(asFaceTime = false) },
                         onAcceptFaceTime = { viewModel.acceptIncomingCall(asFaceTime = true) },
                         onDecline = viewModel::declineIncomingCall,

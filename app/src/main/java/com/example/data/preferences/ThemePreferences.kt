@@ -27,6 +27,7 @@ class ThemePreferences(private val context: Context) {
         val KEYPAD_TONES = booleanPreferencesKey("keypad_tones")
         val AUTO_BLOCK_SPAM = booleanPreferencesKey("auto_block_spam")
         val CALL_WALLPAPER = stringPreferencesKey("call_wallpaper")
+        val FULL_SCREEN_INCOMING_CALL = booleanPreferencesKey("full_screen_incoming_call")
         val HAS_SEEDED = booleanPreferencesKey("has_seeded_v2")
     }
 
@@ -43,13 +44,15 @@ class ThemePreferences(private val context: Context) {
         val callWallpaper = prefs[Keys.CALL_WALLPAPER]
             ?.let { runCatching { CallWallpaper.valueOf(it) }.getOrNull() }
             ?: CallWallpaper.PURE_WHITE
+        val fullScreenIncoming = prefs[Keys.FULL_SCREEN_INCOMING_CALL] ?: true
         UserThemeSettings(
             palette = palette,
             darkMode = darkMode,
             frostDepth = frost,
             keypadTonesEnabled = tones,
             autoBlockSpam = autoBlockSpam,
-            callWallpaper = callWallpaper
+            callWallpaper = callWallpaper,
+            fullScreenIncomingCall = fullScreenIncoming
         )
     }
 
@@ -75,6 +78,10 @@ class ThemePreferences(private val context: Context) {
 
     suspend fun setCallWallpaper(wallpaper: CallWallpaper) {
         context.dataStore.edit { it[Keys.CALL_WALLPAPER] = wallpaper.name }
+    }
+
+    suspend fun setFullScreenIncomingCall(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.FULL_SCREEN_INCOMING_CALL] = enabled }
     }
 
     suspend fun hasSeeded(): Boolean {

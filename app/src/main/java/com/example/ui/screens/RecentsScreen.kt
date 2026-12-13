@@ -87,7 +87,9 @@ fun RecentsScreen(
     contacts: List<ContactEntity>,
     blockedNumbers: List<BlockedNumberEntity>,
     callWallpaper: CallWallpaper,
+    fullScreenIncomingCall: Boolean,
     onSelectCallWallpaper: (CallWallpaper) -> Unit,
+    onToggleFullScreenIncomingCall: (Boolean) -> Unit,
     onCall: (phoneNumber: String, contact: ContactEntity?, isVideo: Boolean) -> Unit,
     onInspectCall: (CallLogEntity, ContactEntity?) -> Unit,
     onAddContactFromCall: (phoneNumber: String, existingContact: ContactEntity?) -> Unit,
@@ -180,8 +182,10 @@ fun RecentsScreen(
     if (showSettingsSheet) {
         RecentsSettingsSheet(
             callWallpaper = callWallpaper,
+            fullScreenIncomingCall = fullScreenIncomingCall,
             hasRecentCalls = calls.isNotEmpty(),
             onSelectCallWallpaper = onSelectCallWallpaper,
+            onToggleFullScreenIncomingCall = onToggleFullScreenIncomingCall,
             onOpenSpamShield = {
                 showSettingsSheet = false
                 onOpenSpamShield()
